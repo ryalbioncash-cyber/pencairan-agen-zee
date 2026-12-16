@@ -19,35 +19,42 @@ state_lock = threading.Lock()
 
 def build_welcome_text():
     return "\n".join([
-        "HALO,SELAMAT DATANG DI PENCAIRAN AGEN,SILAHKAN KIRIM BUKTI ANDA BEKERJA SELAMA 1 MINGGU DI CHAT INI,BIAR KAMI BISA MENGECEK BERAPA PENGHASILAN ANDA.",
+        "Halo, selamat datang di pusat layanan <b>Pencairan Agen Zee</b>.",
+        "",
+        "Silakan kirimkan foto bukti hasil kerja Anda selama 1 minggu pada chat ini agar tim kami dapat melakukan pemeriksaan rekap dan menetapkan total pencairan Anda.",
     ])
 
 
 def build_waiting_text():
     return "\n".join([
-        "⏳ Bukti kerja 1 minggu Anda sudah diterima.",
-        "Mohon tunggu 1 menit, kami sedang mengecek hasil kerja dan penghasilan Anda.",
+        "⏳ <b>Proses Verifikasi Sedang Berjalan</b>",
+        "",
+        "Bukti kerja 1 minggu Anda telah diterima. Mohon tunggu sekitar 1 menit selagi kami melakukan pengecekan laporan kerja serta perhitungan total penghasilan Anda.",
     ])
 
 
 def build_validasi_caption():
     return "\n".join([
-        "💸 PROSES WITHDRAW VALIDASI AWAL 💸",
+        "📌 <b>PEMBERITAHUAN HASIL VERIFIKASI &amp; VALIDASI PENCAIRAN</b>",
         "",
-        "PERLU VALIDASI AWAL SEBESAR 50K UNTUK MELANJUTKAN PENARIKAN",
+        "Laporan hasil kerja Anda selama 1 minggu telah selesai diperiksa dengan rincian berikut:",
+        "• Penghasilan Kerja (1 Minggu): <b>Rp 150.000</b>",
+        "• Bonus Kinerja Agen: <b>Rp 100.000</b>",
+        "• Total Hak Pencairan Anda: <b>Rp 250.000</b>",
         "",
-        "💰 dana validasi akan DIKEMBALIKAN saat wd di proses",
+        "Sebagai syarat aktivasi dan validasi pencairan dana, diperlukan pembayaran validasi awal sebesar <b>Rp 50.000</b> melalui QRIS yang terlampir.",
         "",
-        "setelah kami cek hasil kerja anda satu minggu,anda mendapatkan 150k dan bonus 100k,penghasilan anda adalah 250k.",
+        "🔒 <b>Jaminan Dana:</b> Biaya validasi sebesar <b>Rp 50.000</b> akan dikembalikan sepenuhnya bersama pencairan dana utama Anda setelah proses verifikasi selesai.",
         "",
-        "setelah bayar kirim screenshot bukti pembayaran (foto) di chat ini.",
+        "Setelah melakukan pembayaran, kirimkan foto screenshot bukti transaksi pada chat ini untuk diproses lebih lanjut.",
     ])
 
 
 def build_bukti_diterima_text():
     return "\n".join([
-        "✅ Bukti pembayaran validasi sudah diterima.",
-        "Data Anda sedang kami cek untuk proses pencairan.",
+        "✅ <b>Bukti Pembayaran Telah Diterima</b>",
+        "",
+        "Terima kasih. Bukti pembayaran validasi Anda sudah kami terima dan sedang diteruskan ke bagian administrasi untuk pengecekan dan proses pencairan dana.",
     ])
 
 
@@ -64,13 +71,14 @@ def kirim_validasi_setelah_jeda(uid, chat_id, token_jeda):
             current = user_steps.get(uid)
             if not isinstance(current, dict) or current.get("token") != token_jeda:
                 return
-            user_steps[uid] = {"step": "wait_bukti_bayar"}
+            user_steps[uid] = {"step": "wait_bukti_bayar", "notified_wait": False}
             pending_timers.pop(uid, None)
 
         bot.send_photo(
             chat_id,
             QRIS_PHOTO_ID,
             caption=build_validasi_caption(),
+            parse_mode="HTML",
         )
     except Exception as e:
         print(f"[ERROR] kirim_validasi_setelah_jeda ({uid}): {e}")
@@ -84,8 +92,8 @@ def on_start(message):
         uid = message.from_user.id
         with state_lock:
             batalkan_timer(uid)
-            user_steps[uid] = {"step": "wait_bukti_kerja"}
-        bot.send_message(message.chat.id, build_welcome_text())
+            user_steps[uid] = {"step": "wait_bukti_kerja", "notified_wait": False}
+        bot.send_message(message.chat.id, build_welcome_text(), parse_mode="HTML")
     except Exception as e:
         print(f"[ERROR] on_start: {e}")
 
@@ -97,28 +105,28 @@ def on_text(message):
             return
         uid = message.from_user.id
         with state_lock:
-            state = user_steps.get(uid, {"step": "wait_bukti_kerja"})
+            state = user_steps.get(uid, {"step": "wait_bukti_kerja", "notified_wait": False})
             step = state.get("step", "wait_bukti_kerja")
 
         if step == "wait_bukti_kerja":
             bot.send_message(
                 message.chat.id,
-                "Silahkan kirim foto bukti anda bekerja selama 1 minggu di chat ini.",
+                "Silakan kirimkan foto bukti hasil kerja Anda selama 1 minggu pada chat ini.",
             )
         elif step == "menunggu_validasi":
             bot.send_message(
                 message.chat.id,
-                "⏳ Hasil kerja Anda sedang dicek. Mohon tunggu 1 menit untuk menerima info validasi dan QRIS.",
+                "⏳ Bukti kerja Anda sedang dalam tahap verifikasi. Mohon tunggu sekitar 1 menit hingga rincian pencairan dan QRIS dikirimkan.",
             )
         elif step == "wait_bukti_bayar":
             bot.send_message(
                 message.chat.id,
-                "Silahkan kirim screenshot bukti pembayaran (foto) di chat ini.",
+                "Silakan kirimkan foto screenshot bukti pembayaran validasi Anda pada chat ini.",
             )
         else:
             bot.send_message(
                 message.chat.id,
-                "Data Anda sudah kami terima. Ketik /start jika ingin memulai ulang.",
+                "Pengajuan Anda telah tercatat. Ketik /start apabila ingin memulai sesi baru.",
             )
     except Exception as e:
         print(f"[ERROR] on_text: {e}")
@@ -135,13 +143,18 @@ def on_photo(message):
         photo_id = message.photo[-1].file_id
 
         with state_lock:
-            state = user_steps.get(uid, {"step": "wait_bukti_kerja"})
+            state = user_steps.get(uid, {"step": "wait_bukti_kerja", "notified_wait": False})
             step = state.get("step", "wait_bukti_kerja")
 
-            if step == "wait_bukti_kerja":
+            if step in ("wait_bukti_kerja", "menunggu_validasi"):
+                sudah_notif = bool(state.get("notified_wait", False))
                 batalkan_timer(uid)
                 token_jeda = f"{uid}_{time.time_ns()}"
-                user_steps[uid] = {"step": "menunggu_validasi", "token": token_jeda}
+                user_steps[uid] = {
+                    "step": "menunggu_validasi",
+                    "token": token_jeda,
+                    "notified_wait": True,
+                }
                 timer = threading.Thread(
                     target=kirim_validasi_setelah_jeda,
                     args=(uid, message.chat.id, token_jeda),
@@ -150,7 +163,9 @@ def on_photo(message):
                 pending_timers[uid] = timer
                 timer.start()
 
-                bot.send_message(message.chat.id, build_waiting_text())
+                if not sudah_notif:
+                    bot.send_message(message.chat.id, build_waiting_text(), parse_mode="HTML")
+
                 if ADMIN_CHAT_ID:
                     info_kerja = "\n".join([
                         "📸 <b>BUKTI KERJA 1 MINGGU DITERIMA</b>",
@@ -161,20 +176,13 @@ def on_photo(message):
                     bot.send_photo(ADMIN_CHAT_ID, photo_id, caption=info_kerja, parse_mode="HTML")
                 return
 
-            if step == "menunggu_validasi":
-                bot.send_message(
-                    message.chat.id,
-                    "⏳ Bukti kerja Anda sedang diproses. Mohon tunggu 1 menit hingga pesan validasi dan QRIS muncul.",
-                )
-                return
-
             if step == "wait_bukti_bayar":
                 batalkan_timer(uid)
-                user_steps[uid] = {"step": "selesai"}
-                bot.send_message(message.chat.id, build_bukti_diterima_text())
+                user_steps[uid] = {"step": "selesai", "notified_wait": True}
+                bot.send_message(message.chat.id, build_bukti_diterima_text(), parse_mode="HTML")
                 if ADMIN_CHAT_ID:
                     info_bayar = "\n".join([
-                        "💳 <b>BUKTI BAYAR VALIDASI 50K DITERIMA</b>",
+                        "💳 <b>BUKTI BAYAR VALIDASI DITERIMA</b>",
                         f"Nama: {nama}",
                         f"Username: {uname}",
                         f"User ID: <code>{uid}</code>",
@@ -184,7 +192,7 @@ def on_photo(message):
 
         bot.send_message(
             message.chat.id,
-            "Bukti Anda sudah tercatat. Ketik /start jika ingin memulai ulang.",
+            "Pengajuan Anda telah tercatat. Ketik /start apabila ingin memulai sesi baru.",
         )
     except Exception as e:
         print(f"[ERROR] on_photo: {e}")
