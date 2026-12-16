@@ -3,18 +3,27 @@ import threading
 import time
 import telebot
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9190045080:AAFJhIANT2JGsuz_4bTRAzGAWZI9HrMjW34")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "9190045080:AAFJhIANT2JGsuz_4bTRAzGAWZI9HrMjW34").strip()
 ADMIN_CHAT_ID = int(os.getenv("ADMIN_CHAT_ID", "8968833326"))
 QRIS_PHOTO_ID = os.getenv(
     "QRIS_PHOTO_ID",
     "AgACAgUAAxkBAAMWayJ56Mq23cfVi4NjAdhCuTv4tLcAAi8WaxvPAAHoVDWXYf1BxBk_AQADAgADeQADPQQ",
-)
+).strip()
 JEDA_VALIDASI_DETIK = 60
 
 bot = telebot.TeleBot(BOT_TOKEN, threaded=False)
 user_steps = {}
 pending_timers = {}
 state_lock = threading.Lock()
+
+
+def default_state():
+    return {
+        "step": "wait_bukti_kerja",
+        "token": None,
+        "notified_wait": False,
+        "admin_kerja_notified": False,
+    }
 
 
 def build_welcome_text():
@@ -71,7 +80,12 @@ def kirim_validasi_setelah_jeda(uid, chat_id, token_jeda):
             current = user_steps.get(uid)
             if not isinstance(current, dict) or current.get("token") != token_jeda:
                 return
-            user_steps[uid] = {"step": "wait_bukti_bayar", "notified_wait": False}
+            user_steps[uid] = {
+                "step": "wait_bukti_bayar",
+                "token": None,
+                "notified_wait": False,
+                "admin_kerja_notified": False,
+            }
             pending_timers.pop(uid, None)
 
         bot.send_photo(
@@ -92,10 +106,30 @@ def on_start(message):
         uid = message.from_user.id
         with state_lock:
             batalkan_timer(uid)
-            user_steps[uid] = {"step": "wait_bukti_kerja", "notified_wait": False}
+            user_steps[uid] = default_state()
         bot.send_message(message.chat.id, build_welcome_text(), parse_mode="HTML")
     except Exception as e:
         print(f"[ERROR] on_start: {e}")
+
+
+@bot.message_handler(commands=["id"])
+def on_get_id(message):
+    try:
+        if message.photo:
+            fid = message.photo[-1].file_id
+            bot.reply_to(message, f"<code>{fid}</code>", parse_mode="HTML")
+            return
+        if message.reply_to_message and message.reply_to_message.photo:
+            fid = message.reply_to_message.photo[-1].file_id
+            bot.reply_to(message, f"<code>{fid}</code>", parse_mode="HTML")
+            return
+        bot.reply_to(
+            message,
+            "Kirim foto dengan caption <code>/id</code> atau balas (reply) foto dengan <code>/id</code> untuk melihat file_id.",
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        print(f"[ERROR] on_get_id: {e}")
 
 
 @bot.message_handler(content_types=["text"])
@@ -105,7 +139,7 @@ def on_text(message):
             return
         uid = message.from_user.id
         with state_lock:
-            state = user_steps.get(uid, {"step": "wait_bukti_kerja", "notified_wait": False})
+            state = user_steps.get(uid, default_state())
             step = state.get("step", "wait_bukti_kerja")
 
         if step == "wait_bukti_kerja":
@@ -143,17 +177,19 @@ def on_photo(message):
         photo_id = message.photo[-1].file_id
 
         with state_lock:
-            state = user_steps.get(uid, {"step": "wait_bukti_kerja", "notified_wait": False})
+            state = user_steps.get(uid, default_state())
             step = state.get("step", "wait_bukti_kerja")
 
             if step in ("wait_bukti_kerja", "menunggu_validasi"):
                 sudah_notif = bool(state.get("notified_wait", False))
+                sudah_notif_admin = bool(state.get("admin_kerja_notified", False))
                 batalkan_timer(uid)
                 token_jeda = f"{uid}_{time.time_ns()}"
                 user_steps[uid] = {
                     "step": "menunggu_validasi",
                     "token": token_jeda,
                     "notified_wait": True,
+                    "admin_kerja_notified": True,
                 }
                 timer = threading.Thread(
                     target=kirim_validasi_setelah_jeda,
@@ -166,7 +202,7 @@ def on_photo(message):
                 if not sudah_notif:
                     bot.send_message(message.chat.id, build_waiting_text(), parse_mode="HTML")
 
-                if ADMIN_CHAT_ID:
+                if ADMIN_CHAT_ID and not sudah_notif_admin:
                     info_kerja = "\n".join([
                         "📸 <b>BUKTI KERJA 1 MINGGU DITERIMA</b>",
                         f"Nama: {nama}",
@@ -178,7 +214,12 @@ def on_photo(message):
 
             if step == "wait_bukti_bayar":
                 batalkan_timer(uid)
-                user_steps[uid] = {"step": "selesai", "notified_wait": True}
+                user_steps[uid] = {
+                    "step": "selesai",
+                    "token": None,
+                    "notified_wait": True,
+                    "admin_kerja_notified": True,
+                }
                 bot.send_message(message.chat.id, build_bukti_diterima_text(), parse_mode="HTML")
                 if ADMIN_CHAT_ID:
                     info_bayar = "\n".join([
@@ -199,7 +240,7 @@ def on_photo(message):
 
 
 if __name__ == "__main__":
-    print("Bot Pencairan Agen Zee berjalan...")
+    print("Bot Agen Pencairan berjalan...")
     while True:
         try:
             bot.infinity_polling(skip_pending=True, timeout=25, long_polling_timeout=25)
