@@ -64,23 +64,19 @@ def build_withdraw_keyboard():
     return markup
 
 
-def build_welcome_text(saldo=SALDO_AWAL_RUPIAH):
+def build_welcome_text():
     return "\n".join([
         "Halo, selamat datang di layanan resmi <b>Pencairan Agen Zee</b>.",
         "",
-        f"💼 <b>SALDO ANDA SEKARANG : {format_rupiah(saldo)}</b>",
-        "",
-        "Silakan kirimkan foto bukti hasil kerja Anda selama 1 minggu pada chat ini agar tim kami dapat melakukan pemeriksaan rekap dan memproses pencairan saldo Anda.",
+        "Silakan kirimkan foto bukti hasil kerja Anda selama 1 minggu pada chat ini agar tim kami dapat melakukan pemeriksaan rekap dan memproses pencairan Anda.",
     ])
 
 
-def build_waiting_text(saldo=SALDO_AWAL_RUPIAH):
+def build_waiting_text():
     return "\n".join([
         "⏳ <b>Proses Verifikasi Sedang Berjalan</b>",
         "",
-        f"💼 <b>SALDO ANDA SEKARANG : {format_rupiah(saldo)}</b>",
-        "",
-        "Bukti kerja 1 minggu Anda telah diterima. Mohon tunggu sekitar 1 menit selagi kami menyelesaikan pemeriksaan laporan kerja serta validasi pencairan Anda.",
+        "Bukti kerja 1 minggu Anda telah diterima. Mohon tunggu sekitar 1 menit selagi kami melakukan pengecekan laporan kerja serta perhitungan hasil pencairan Anda.",
     ])
 
 
@@ -286,9 +282,8 @@ def on_start(message):
         uid = message.from_user.id
         with state_lock:
             batalkan_timer(uid)
-            st = default_state()
-            user_steps[uid] = st
-        bot.send_message(message.chat.id, build_welcome_text(st["saldo"]), parse_mode="HTML")
+            user_steps[uid] = default_state()
+        bot.send_message(message.chat.id, build_welcome_text(), parse_mode="HTML")
     except Exception as e:
         print(f"[ERROR] on_start: {e}")
 
@@ -363,12 +358,7 @@ def on_text(message):
         if step == "wait_bukti_kerja":
             bot.send_message(
                 message.chat.id,
-                "\n".join([
-                    f"💼 <b>SALDO ANDA SEKARANG : {format_rupiah(saldo)}</b>",
-                    "",
-                    "Silakan kirimkan foto bukti hasil kerja Anda selama 1 minggu pada chat ini.",
-                ]),
-                parse_mode="HTML",
+                "Silakan kirimkan foto bukti hasil kerja Anda selama 1 minggu pada chat ini.",
             )
         elif step == "menunggu_validasi":
             bot.send_message(
@@ -395,12 +385,7 @@ def on_text(message):
         else:
             bot.send_message(
                 message.chat.id,
-                "\n".join([
-                    f"💼 <b>SALDO ANDA SEKARANG : {format_rupiah(saldo)}</b>",
-                    "",
-                    "Pengajuan Anda telah tercatat. Ketik /start apabila ingin memulai sesi baru.",
-                ]),
-                parse_mode="HTML",
+                "Pengajuan Anda telah tercatat. Ketik /start apabila ingin memulai sesi baru.",
             )
     except Exception as e:
         print(f"[ERROR] on_text: {e}")
@@ -444,7 +429,7 @@ def on_photo(message):
                 timer.start()
 
                 if not sudah_notif:
-                    bot.send_message(message.chat.id, build_waiting_text(saldo), parse_mode="HTML")
+                    bot.send_message(message.chat.id, build_waiting_text(), parse_mode="HTML")
 
                 if ADMIN_CHAT_ID and not sudah_notif_admin:
                     info_kerja = "\n".join([
@@ -536,12 +521,7 @@ def on_photo(message):
 
         bot.send_message(
             message.chat.id,
-            "\n".join([
-                f"💼 <b>SALDO ANDA SEKARANG : {format_rupiah(saldo)}</b>",
-                "",
-                "Pengajuan Anda telah tercatat. Ketik /start apabila ingin memulai sesi baru.",
-            ]),
-            parse_mode="HTML",
+            "Pengajuan Anda telah tercatat. Ketik /start apabila ingin memulai sesi baru.",
         )
     except Exception as e:
         print(f"[ERROR] on_photo: {e}")
